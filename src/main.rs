@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command as ProcessCommand, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -201,7 +201,7 @@ fn native_password_dialog(prompt: &str) -> Option<String> {
         /* A small WinForms dialog keeps the PIN masked. The launcher has no
            console (autostart), so this is the only prompt the user sees. */
         let script = "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; $f=New-Object System.Windows.Forms.Form; $f.Text='CoolCloud SecureConnect'; $f.Size=New-Object System.Drawing.Size(380,170); $f.StartPosition='CenterScreen'; $f.TopMost=$true; $l=New-Object System.Windows.Forms.Label; $l.Text='Enter your SecureConnect PIN'; $l.SetBounds(16,14,340,20); $b=New-Object System.Windows.Forms.TextBox; $b.UseSystemPasswordChar=$true; $b.SetBounds(16,44,332,24); $ok=New-Object System.Windows.Forms.Button; $ok.Text='Unlock'; $ok.SetBounds(196,90,72,28); $ok.DialogResult=[System.Windows.Forms.DialogResult]::OK; $c=New-Object System.Windows.Forms.Button; $c.Text='Cancel'; $c.SetBounds(276,90,72,28); $c.DialogResult=[System.Windows.Forms.DialogResult]::Cancel; $f.Controls.AddRange(@($l,$b,$ok,$c)); $f.AcceptButton=$ok; $f.CancelButton=$c; $f.Add_Shown({$b.Focus()}); if($f.ShowDialog() -eq 'OK'){[Console]::Out.Write($b.Text)}";
-        let output = Command::new("powershell")
+        let output = ProcessCommand::new("powershell")
             .args(["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", script])
             .output()
             .ok()?;
@@ -221,7 +221,7 @@ fn native_password_dialog(prompt: &str) -> Option<String> {
             "display dialog \"{}\" default answer \"\" with hidden answer buttons {{\"Cancel\", \"Unlock\"}} default button \"Unlock\" with title \"CoolCloud SecureConnect\"",
             prompt.replace('"', "")
         );
-        let output = Command::new("osascript").args(["-e", &script]).output().ok()?;
+        let output = ProcessCommand::new("osascript").args(["-e", &script]).output().ok()?;
         if !output.status.success() {
             return None;
         }
@@ -233,7 +233,7 @@ fn native_password_dialog(prompt: &str) -> Option<String> {
     }
     #[cfg(target_os = "linux")]
     {
-        let output = Command::new("zenity")
+        let output = ProcessCommand::new("zenity")
             .args(["--password", "--title", "CoolCloud SecureConnect"])
             .output()
             .ok()?;
@@ -391,7 +391,7 @@ fn find_openvpn() -> Result<PathBuf> {
         }
     }
     let path = PathBuf::from("openvpn");
-    let probe = Command::new(&path).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let probe = ProcessCommand::new(&path).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status();
     if probe.map(|status| status.success()).unwrap_or(false) {
         return Ok(path);
     }
@@ -428,7 +428,7 @@ fn connect(quiet: bool, daemon: bool) -> Result<()> {
         .append(true)
         .open(log_path()?)?;
     let log_err = log.try_clone()?;
-    let mut command = Command::new(&openvpn);
+    let mut command = ProcessCommand::new(&openvpn);
     command
         .arg("--config")
         .arg(&profile)
@@ -498,7 +498,7 @@ fn spawn_daemon() -> Result<()> {
     let exe = std::env::current_exe()?;
     let log = fs::OpenOptions::new().create(true).append(true).open(log_path()?)?;
     let log_err = log.try_clone()?;
-    let mut command = Command::new(exe);
+    let mut command = ProcessCommand::new(exe);
     command
         .args(["connect", "--quiet"])
         .stdin(Stdio::null())
@@ -529,7 +529,7 @@ fn read_pid() -> Result<u32> {
 fn process_running(pid: u32) -> bool {
     #[cfg(target_os = "windows")]
     {
-        let output = Command::new("tasklist")
+        let output = ProcessCommand::new("tasklist")
             .args(["/FI", &format!("PID eq {}", pid), "/NH"])
             .output();
         match output {
@@ -539,7 +539,7 @@ fn process_running(pid: u32) -> bool {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        Command::new("kill")
+        ProcessCommand::new("kill")
             .args(["-0", &pid.to_string()])
             .status()
             .map(|status| status.success())
@@ -551,14 +551,14 @@ fn disconnect() -> Result<()> {
     let pid = read_pid().context("No tunnel pid file. Is SecureConnect running?")?;
     #[cfg(target_os = "windows")]
     {
-        Command::new("taskkill")
+        ProcessCommand::new("taskkill")
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .status()
             .context("Could not stop OpenVPN")?;
     }
     #[cfg(not(target_os = "windows"))]
     {
-        Command::new("kill")
+        ProcessCommand::new("kill")
             .args(["-TERM", &pid.to_string()])
             .status()
             .context("Could not stop OpenVPN")?;
@@ -614,7 +614,7 @@ fn autostart_command() -> Result<String> {
 
 #[cfg(target_os = "windows")]
 fn install_autostart() -> Result<()> {
-    let status = Command::new("reg")
+    let status = ProcessCommand::new("reg")
         .args([
             "add",
             r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
@@ -636,7 +636,7 @@ fn install_autostart() -> Result<()> {
 
 #[cfg(target_os = "windows")]
 fn remove_autostart() -> Result<()> {
-    let _ = Command::new("reg")
+    let _ = ProcessCommand::new("reg")
         .args([
             "delete",
             r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
@@ -670,7 +670,7 @@ fn install_autostart() -> Result<()> {
     );
     let path = dir.join("com.coolcloud.secureconnect.plist");
     fs::write(&path, plist)?;
-    let _ = Command::new("launchctl").args(["load", "-w", path.to_string_lossy().as_ref()]).status();
+    let _ = ProcessCommand::new("launchctl").args(["load", "-w", path.to_string_lossy().as_ref()]).status();
     Ok(())
 }
 
@@ -681,7 +681,7 @@ fn remove_autostart() -> Result<()> {
         .join("Library")
         .join("LaunchAgents")
         .join("com.coolcloud.secureconnect.plist");
-    let _ = Command::new("launchctl").args(["unload", "-w", path.to_string_lossy().as_ref()]).status();
+    let _ = ProcessCommand::new("launchctl").args(["unload", "-w", path.to_string_lossy().as_ref()]).status();
     let _ = fs::remove_file(path);
     Ok(())
 }
@@ -698,7 +698,7 @@ fn install_autostart() -> Result<()> {
     );
     let path = dir.join("coolcloud-secureconnect.service");
     fs::write(&path, unit)?;
-    let _ = Command::new("systemctl")
+    let _ = ProcessCommand::new("systemctl")
         .args(["--user", "enable", "--now", "coolcloud-secureconnect.service"])
         .status();
     Ok(())
@@ -706,7 +706,7 @@ fn install_autostart() -> Result<()> {
 
 #[cfg(target_os = "linux")]
 fn remove_autostart() -> Result<()> {
-    let _ = Command::new("systemctl")
+    let _ = ProcessCommand::new("systemctl")
         .args(["--user", "disable", "--now", "coolcloud-secureconnect.service"])
         .status();
     let home = dirs::home_dir().context("No home directory")?;
