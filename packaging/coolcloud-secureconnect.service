@@ -1,0 +1,13 @@
+[Unit]
+Description=CoolCloud SecureConnect tunnel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/secureconnect connect --daemon --quiet
+Restart=on-failure
+RestartSec=8
+
+[Install]
+WantedBy=default.target

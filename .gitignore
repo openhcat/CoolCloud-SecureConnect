@@ -1,0 +1,10 @@
+/target
+/dist
+*.pdb
+*.exe
+*.dmg
+*.deb
+.DS_Store
+.env
+*.ovpn
+config.json
